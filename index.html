@@ -9,6 +9,77 @@
 <link href="https://fonts.googleapis.com/css2?family=League+Gothic&family=Oswald:wght@400;600&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/ethers/6.13.4/ethers.umd.min.js"></script>
 <link rel="stylesheet" href="globe-viewer.css">
+<style>
+/* "Mint More Follies!" link. On the desktop layout it floats beside the title and takes no layout space; the script
+   (placeMintLink) sets its size and position from the gap between the title and the settings box. In the stacked
+   layout it sits in the page flow, between the settings box and the globe. */
+.mint-link {
+  position: fixed;
+  top: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+  white-space: nowrap;
+  color: var(--cream);
+  font-family: var(--body);
+  font-size: 14px;
+  line-height: 1.2;
+  letter-spacing: 0.02em;
+  text-decoration: none;
+  text-shadow: 1px 1px 3px rgba(0, 0, 0, 0.85);
+}
+.mint-link:hover, .mint-link:focus-visible { text-decoration: underline; }
+@media (max-width: 900px) {
+  .mint-link {
+    position: static;
+    transform: none;
+    align-self: center;
+    margin: 14px 20px 0;
+    font-size: 28px;
+    text-align: center;
+    white-space: normal;
+  }
+}
+
+/* popup: equal margins either side of the artwork; the reveal hint sits in the left margin, against the artwork */
+.popup-card { width: 400px; max-width: calc(100vw - 24px); }
+.popup-art { position: relative; display: flex; align-items: flex-start; padding: 0 28px; }
+.popup-art .popup-visual { flex: 1 1 auto; width: auto; min-width: 0; }
+.popup-art .popup-visual iframe, .popup-art .popup-visual img { display: block; }
+.reveal-hint { position: absolute; inset: 0; pointer-events: none; }
+.reveal-hint[hidden] { display: none; }
+.reveal-text {
+  position: absolute;
+  left: 6px;
+  bottom: 4%;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  white-space: nowrap;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted);
+}
+.reveal-text .reveal-touch { display: none; }
+@media (pointer: coarse) {
+  .reveal-text .reveal-mouse { display: none; }
+  .reveal-text .reveal-touch { display: inline; }
+}
+
+/* Etherscan link after a collection's address in the filter panel */
+.legend .legend-sub a.etherscan-link {
+  font-family: var(--body);
+  font-weight: 600;
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--cream);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  white-space: nowrap;
+}
+.legend .legend-sub a.etherscan-link:hover, .legend .legend-sub a.etherscan-link:focus-visible { color: #fff; }
+</style>
 </head>
 <body class="booting">
 
@@ -66,6 +137,8 @@
   </div>
 </div>
 
+<a class="mint-link" href="https://www.lootfollies.xyz/" target="_blank" rel="noopener noreferrer">Mint More Follies!</a>
+
 <div class="globe-stage" id="globeStage">
   <canvas id="globeCanvas"></canvas>
   <div class="empty-state" id="emptyState">Load a collection to plot it.</div>
@@ -89,7 +162,12 @@
       <span></span>
       <button class="popup-close" id="popupCloseBtn">&times;</button>
     </div>
-    <div class="popup-visual" id="popupVisual"></div>
+    <div class="popup-art">
+      <div class="reveal-hint" id="revealHint" aria-hidden="true" hidden>
+        <span class="reveal-text"><span class="reveal-mouse">Hover to Reveal!</span><span class="reveal-touch">Tap to Reveal!</span></span>
+      </div>
+      <div class="popup-visual" id="popupVisual"></div>
+    </div>
     <div class="popup-body">
       <div class="popup-name" id="popupName"></div>
       <div class="popup-row" id="popupCollection"></div>
@@ -424,6 +502,11 @@ function rpcLabel(url) {
   try { return new URL(url).host || url; } catch { return url; }
 }
 
+// The block explorer for the chain in config.json (empty for chains without a known explorer, so no link is shown).
+function explorerBase(chainId) {
+  return { 1: 'https://etherscan.io', 11155111: 'https://sepolia.etherscan.io' }[Number(chainId)] || '';
+}
+
 function renderLegend() {
   legendListEl.innerHTML = '';
   for (const c of collections) {
@@ -464,7 +547,19 @@ function renderLegend() {
         : c.plotted.toLocaleString() + ' plotted';
     if (c.skipped) counts += ' · ' + c.skipped + ' skipped';
     if (c.failed) counts += ' · ' + c.failed + ' failed';
-    subEl.textContent = counts + ' · ' + shortAddress(c.address) + ' · ' + (c.sourceLabel || rpcLabel(c.rpcUrl));
+    const sourceText = ' · ' + (c.sourceLabel || rpcLabel(c.rpcUrl));
+    const explorer = !c.sample && /^0x[0-9a-fA-F]{40}$/.test(c.address) ? explorerBase((config && config.chainId) || c.chainId) : '';
+    if (explorer) {
+      const link = document.createElement('a');
+      link.className = 'etherscan-link';
+      link.href = explorer + '/address/' + c.address;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.textContent = 'Etherscan \u2197';
+      subEl.append(counts + ' · ' + shortAddress(c.address) + ' · ', link, sourceText);
+    } else {
+      subEl.textContent = counts + ' · ' + shortAddress(c.address) + sourceText;
+    }
     text.appendChild(nameEl);
     text.appendChild(subEl);
     li.appendChild(text);
@@ -849,6 +944,39 @@ function resizeCanvas() {
   draw();
 }
 window.addEventListener('resize', resizeCanvas);
+
+/* ---------------- "Mint More Follies!" placement (desktop layout) ---------------- */
+// The link is centred on the window when there is room beside the title, otherwise centred in the gap between the end of
+// the title's first line and the settings box, at the largest size that fits there. The stacked layout places it in the page flow.
+const mintLink = document.querySelector('.mint-link');
+const MINT_MAX_PX = 30, MINT_MIN_PX = 16, MINT_GAP = 14, MINT_CENTRE_Y = 32, MINT_EDGE_PX = 14, MINT_EDGE_TOP = 4;
+function placeMintLink() {
+  const st = mintLink.style;
+  if (stackedQuery.matches) { st.cssText = ''; return; }
+  const title = document.querySelector('.title-block h1');
+  const col = document.querySelector('.right-col');
+  const range = document.createRange();
+  range.selectNodeContents(title.firstChild && title.firstChild.nodeType === 3 ? title.firstChild : title);
+  const gapL = range.getBoundingClientRect().right + MINT_GAP;
+  const gapR = col.getBoundingClientRect().left - MINT_GAP;
+  st.fontSize = MINT_MAX_PX + 'px';
+  const perPx = mintLink.getBoundingClientRect().width / MINT_MAX_PX;
+  const fit = Math.min(MINT_MAX_PX, Math.floor((gapR - gapL) / perPx));
+  const winMid = document.documentElement.clientWidth / 2;
+  if (!(fit >= MINT_MIN_PX)) {                       // no room beside the title: small, along the very top edge
+    st.fontSize = MINT_EDGE_PX + 'px'; st.top = MINT_EDGE_TOP + 'px'; st.left = winMid + 'px';
+    return;
+  }
+  const half = perPx * fit / 2;
+  st.fontSize = fit + 'px';
+  st.top = Math.round(MINT_CENTRE_Y - fit * 0.6) + 'px';
+  st.left = ((winMid - half >= gapL && winMid + half <= gapR) ? winMid : (gapL + gapR) / 2) + 'px';
+}
+window.addEventListener('resize', placeMintLink);
+window.addEventListener('load', placeMintLink);
+stackedQuery.addEventListener('change', placeMintLink);
+if (document.fonts) { document.fonts.addEventListener('loadingdone', placeMintLink); if (document.fonts.ready) document.fonts.ready.then(placeMintLink); }
+placeMintLink();
 if (window.ResizeObserver) new ResizeObserver(resizeCanvas).observe(stage);
 
 function rotatePoint(p, yaw, pitch) {
@@ -1478,6 +1606,7 @@ function handleCanvasClick(e) {
 
 const popupOverlay = document.getElementById('popupOverlay');
 const popupVisual = document.getElementById('popupVisual');
+const revealHint = document.getElementById('revealHint');
 const popupName = document.getElementById('popupName');
 const popupCollection = document.getElementById('popupCollection');
 const popupId = document.getElementById('popupId');
@@ -1489,6 +1618,7 @@ let popupToken = null;
 async function openPopup(token) {
   popupToken = token;
   popupVisual.innerHTML = '';
+  revealHint.hidden = true;
   const meta = token.metadata;
   popupName.textContent = token.name || (meta && meta.name) || ('Token #' + token.id);
   const c = token.collection;
@@ -1501,7 +1631,7 @@ async function openPopup(token) {
   popupTraits.textContent = bits.join('  |  ');
   popupOverlay.style.display = 'flex';
 
-  if (meta) { popupVisual.appendChild(buildVisualNode(meta)); return; }
+  if (meta) { popupVisual.appendChild(buildVisualNode(meta)); revealHint.hidden = !meta.animation_url; return; }
 
   // Snapshot tokens carry no artwork: fetch this one token live (tokenURI only).
   popupVisual.textContent = 'Loading artwork…';
@@ -1510,6 +1640,7 @@ async function openPopup(token) {
     if (popupToken !== token) return;
     popupVisual.innerHTML = '';
     popupVisual.appendChild(buildVisualNode(token.metadata));
+    revealHint.hidden = !token.metadata.animation_url;
   } catch (e) {
     if (popupToken !== token) return;
     popupVisual.textContent = 'Could not load the artwork right now (' + String(e.message || e).slice(0, 80) + ').';
@@ -1586,6 +1717,7 @@ function closePopup() {
   popupToken = null;
   popupOverlay.style.display = 'none';
   popupVisual.innerHTML = '';
+  revealHint.hidden = true;
 }
 popupCloseBtn.addEventListener('click', closePopup);
 popupOverlay.addEventListener('click', (e) => { if (e.target === popupOverlay) closePopup(); });
